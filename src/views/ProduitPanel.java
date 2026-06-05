@@ -4,174 +4,290 @@ import dao.ProduitDAO;
 import models.Produit;
 
 import javax.swing.*;
-import javax.swing.border.EmptyBorder;
-import javax.swing.table.DefaultTableModel;
+import javax.swing.border.*;
+import javax.swing.table.*;
 import java.awt.*;
 import java.util.List;
 
 public class ProduitPanel extends JPanel {
 
-    private ProduitDAO produitDAO = new ProduitDAO();
+    private final ProduitDAO dao = new ProduitDAO();
     private DefaultTableModel tableModel;
     private JTable table;
+    private JTextField txtSearch;
 
-    // Champs formulaire
     private JTextField txtNom, txtMarque, txtPrix, txtStock, txtImage, txtCategorieId;
-    private JTextArea txtDescription;
-    private JCheckBox chkVegan;
-    private JButton btnAjouter, btnModifier, btnSupprimer, btnToggle, btnVider;
+    private JTextArea  txtDescription;
+    private JCheckBox  chkVegan;
+    private JLabel     formTitre;
+    private int        editingId = -1;
 
     public ProduitPanel() {
-        setLayout(new BorderLayout(10, 10));
-        setBackground(new Color(245, 245, 245));
-        setBorder(new EmptyBorder(20, 20, 20, 20));
-
-        initComponents();
+        setBackground(MainFrame.GRIS_DOUX);
+        setLayout(new BorderLayout());
+        build();
         loadProduits();
     }
 
-    private void initComponents() {
-        // Titre
-        JLabel titre = new JLabel("📦 Gestion des produits");
+    private void build() {
+        // ── En-tête ──────────────────────────────────────────
+        JPanel header = new JPanel(new BorderLayout());
+        header.setOpaque(false);
+        header.setBorder(new EmptyBorder(25, 25, 15, 25));
+
+        JLabel titre = new JLabel("Gestion des produits 📦");
         titre.setFont(new Font("Georgia", Font.BOLD, 24));
-        titre.setForeground(new Color(194, 24, 91));
-        titre.setBorder(new EmptyBorder(0, 0, 15, 0));
-        add(titre, BorderLayout.NORTH);
+        titre.setForeground(MainFrame.GRIS_SOMBRE);
 
-        // Panel gauche — formulaire
-        JPanel formPanel = new JPanel(new GridBagLayout());
-        formPanel.setBackground(Color.WHITE);
-        formPanel.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createLineBorder(new Color(252, 228, 236), 2),
-            new EmptyBorder(15, 15, 15, 15)
-        ));
-        formPanel.setPreferredSize(new Dimension(320, 0));
+        // Barre de recherche
+        JPanel searchRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        searchRow.setOpaque(false);
+        txtSearch = new JTextField(18);
+        txtSearch.setFont(MainFrame.FONT_CORPS);
+        txtSearch.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createLineBorder(new Color(224, 224, 224), 2),
+            new EmptyBorder(6, 10, 6, 10)));
+        txtSearch.setToolTipText("Rechercher par nom ou marque…");
 
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.fill      = GridBagConstraints.HORIZONTAL;
-        gbc.insets    = new Insets(5, 5, 5, 5);
-        gbc.gridwidth = GridBagConstraints.REMAINDER;
+        JButton btnSearch = DashboardPanel.btnSecondary("Rechercher");
+        btnSearch.setPreferredSize(new Dimension(110, 34));
+        btnSearch.addActionListener(e -> filtrer());
+        txtSearch.addActionListener(e -> filtrer());
 
-        JLabel formTitre = new JLabel("➕ Ajouter / Modifier");
+        searchRow.add(new JLabel("Recherche : "));
+        searchRow.add(txtSearch);
+        searchRow.add(btnSearch);
+
+        header.add(titre,     BorderLayout.WEST);
+        header.add(searchRow, BorderLayout.EAST);
+
+        // ── Corps ────────────────────────────────────────────
+        JPanel body = new JPanel(new BorderLayout(15, 0));
+        body.setOpaque(false);
+        body.setBorder(new EmptyBorder(0, 25, 25, 25));
+        body.add(buildForm(),  BorderLayout.WEST);
+        body.add(buildTable(), BorderLayout.CENTER);
+
+        add(header, BorderLayout.NORTH);
+        add(body,   BorderLayout.CENTER);
+    }
+
+    // ── FORMULAIRE ───────────────────────────────────────────
+    private JPanel buildForm() {
+        JPanel wrap = DashboardPanel.card();
+        wrap.setLayout(new BorderLayout());
+        wrap.setPreferredSize(new Dimension(330, 0));
+
+        formTitre = new JLabel("➕  Ajouter un produit");
         formTitre.setFont(new Font("Georgia", Font.BOLD, 16));
-        formTitre.setForeground(new Color(194, 24, 91));
-        formPanel.add(formTitre, gbc);
+        formTitre.setForeground(MainFrame.ROSE_PROFOND);
+        formTitre.setBorder(new EmptyBorder(0, 0, 14, 0));
 
-        txtNom         = addFormField(formPanel, gbc, "Nom *");
-        txtMarque      = addFormField(formPanel, gbc, "Marque *");
-        txtPrix        = addFormField(formPanel, gbc, "Prix (€) *");
-        txtStock       = addFormField(formPanel, gbc, "Stock");
-        txtImage       = addFormField(formPanel, gbc, "URL Image *");
-        txtCategorieId = addFormField(formPanel, gbc, "ID Catégorie");
+        JPanel fields = new JPanel();
+        fields.setOpaque(false);
+        fields.setLayout(new BoxLayout(fields, BoxLayout.Y_AXIS));
 
-        // Description
-        formPanel.add(new JLabel("Description *"), gbc);
+        txtNom         = addField(fields, "Nom *");
+        txtMarque      = addField(fields, "Marque *");
+        txtPrix        = addField(fields, "Prix (€) *");
+        txtStock       = addField(fields, "Stock");
+        txtCategorieId = addField(fields, "ID Catégorie");
+        txtImage       = addField(fields, "URL Image");
+
+        addLabel(fields, "Description");
         txtDescription = new JTextArea(3, 20);
+        txtDescription.setFont(MainFrame.FONT_CORPS);
         txtDescription.setLineWrap(true);
-        txtDescription.setBorder(BorderFactory.createLineBorder(new Color(224, 224, 224), 2));
-        formPanel.add(new JScrollPane(txtDescription), gbc);
+        txtDescription.setBorder(new CompoundBorder(
+            BorderFactory.createLineBorder(new Color(224, 224, 224), 2),
+            new EmptyBorder(6, 8, 6, 8)));
+        JScrollPane ds = new JScrollPane(txtDescription);
+        ds.setBorder(null);
+        ds.setMaximumSize(new Dimension(Integer.MAX_VALUE, 70));
+        ds.setAlignmentX(LEFT_ALIGNMENT);
+        fields.add(ds);
+        fields.add(Box.createVerticalStrut(10));
 
-        // Vegan
-        chkVegan = new JCheckBox("🌿 Produit Vegan");
-        chkVegan.setBackground(Color.WHITE);
-        chkVegan.setFont(new Font("Segoe UI", Font.PLAIN, 13));
-        formPanel.add(chkVegan, gbc);
+        chkVegan = new JCheckBox("🌿  Produit Vegan");
+        chkVegan.setFont(MainFrame.FONT_CORPS);
+        chkVegan.setOpaque(false);
+        chkVegan.setAlignmentX(LEFT_ALIGNMENT);
+        fields.add(chkVegan);
+        fields.add(Box.createVerticalStrut(16));
 
-        // Boutons
-        btnAjouter   = createButton("➕ Ajouter",    new Color(194, 24, 91));
-        btnModifier  = createButton("✏️ Modifier",   new Color(21, 101, 192));
-        btnSupprimer = createButton("🗑️ Supprimer",  new Color(198, 40, 40));
-        btnToggle    = createButton("⏸️ Activer/Désactiver", new Color(46, 125, 50));
-        btnVider     = createButton("🔄 Vider",      new Color(100, 100, 100));
+        // Boutons — même style que .btn du site
+        JButton btnSave   = DashboardPanel.btnPrimary("✅  Enregistrer");
+        JButton btnDel    = DashboardPanel.btnDanger("🗑  Supprimer");
+        JButton btnToggle = DashboardPanel.btnWarning("⏸  Activer / Désactiver");
+        JButton btnReset  = DashboardPanel.btnSecondary("✕  Vider le formulaire");
 
-        formPanel.add(btnAjouter,   gbc);
-        formPanel.add(btnModifier,  gbc);
-        formPanel.add(btnSupprimer, gbc);
-        formPanel.add(btnToggle,    gbc);
-        formPanel.add(btnVider,     gbc);
+        for (JButton b : new JButton[]{btnSave, btnDel, btnToggle, btnReset}) {
+            b.setMaximumSize(new Dimension(Integer.MAX_VALUE, 38));
+            b.setAlignmentX(LEFT_ALIGNMENT);
+        }
 
-        // Panel droit — tableau
-        String[] colonnes = {"ID", "Nom", "Marque", "Prix", "Stock", "Vegan", "Actif"};
-        tableModel = new DefaultTableModel(colonnes, 0) {
-            public boolean isCellEditable(int row, int col) { return false; }
+        fields.add(btnSave);   fields.add(Box.createVerticalStrut(6));
+        fields.add(btnDel);    fields.add(Box.createVerticalStrut(6));
+        fields.add(btnToggle); fields.add(Box.createVerticalStrut(6));
+        fields.add(btnReset);
+
+        btnSave.addActionListener(e   -> sauvegarder());
+        btnDel.addActionListener(e    -> supprimer());
+        btnToggle.addActionListener(e -> toggle());
+        btnReset.addActionListener(e  -> resetForm());
+
+        JScrollPane sf = new JScrollPane(fields);
+        sf.setBorder(null);
+        sf.setOpaque(false);
+        sf.getViewport().setOpaque(false);
+
+        wrap.add(formTitre, BorderLayout.NORTH);
+        wrap.add(sf,        BorderLayout.CENTER);
+        return wrap;
+    }
+
+    // ── TABLEAU ──────────────────────────────────────────────
+    private JPanel buildTable() {
+        String[] cols = {"ID", "Nom", "Marque", "Prix", "Stock", "Vegan", "Statut"};
+        tableModel = new DefaultTableModel(cols, 0) {
+            public boolean isCellEditable(int r, int c) { return false; }
         };
         table = new JTable(tableModel);
-        table.setFont(new Font("Segoe UI", Font.PLAIN, 13));
-        table.setRowHeight(30);
-        table.getTableHeader().setFont(new Font("Segoe UI", Font.BOLD, 13));
-        table.getTableHeader().setBackground(new Color(252, 228, 236));
-        table.getTableHeader().setForeground(new Color(194, 24, 91));
-        table.setSelectionBackground(new Color(252, 228, 236));
-        table.setSelectionForeground(new Color(194, 24, 91));
+        table.setRowHeight(36);
+        table.setFont(MainFrame.FONT_CORPS);
+        table.setShowGrid(false);
+        table.setIntercellSpacing(new Dimension(0, 0));
+        table.setSelectionBackground(MainFrame.ROSE_PALE);
+        table.setSelectionForeground(MainFrame.ROSE_PROFOND);
 
-        JScrollPane scrollPane = new JScrollPane(table);
-        scrollPane.setBorder(BorderFactory.createLineBorder(new Color(252, 228, 236), 2));
+        // Header — comme thead du site (rose-pale bg, rose-profond text)
+        JTableHeader th = table.getTableHeader();
+        th.setFont(new Font("Segoe UI", Font.BOLD, 11));
+        th.setBackground(MainFrame.ROSE_PALE);
+        th.setForeground(MainFrame.ROSE_PROFOND);
+        th.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, MainFrame.ROSE_MEDIUM));
+        th.setReorderingAllowed(false);
 
-        // Layout
-        add(formPanel,  BorderLayout.WEST);
-        add(scrollPane, BorderLayout.CENTER);
+        // Largeurs
+        table.getColumnModel().getColumn(0).setMaxWidth(45);
+        table.getColumnModel().getColumn(2).setPreferredWidth(100);
+        table.getColumnModel().getColumn(3).setPreferredWidth(75);
+        table.getColumnModel().getColumn(4).setPreferredWidth(55);
+        table.getColumnModel().getColumn(5).setPreferredWidth(70);
+        table.getColumnModel().getColumn(6).setPreferredWidth(75);
 
-        // Actions
-        btnAjouter.addActionListener(e -> ajouterProduit());
-        btnModifier.addActionListener(e -> modifierProduit());
-        btnSupprimer.addActionListener(e -> supprimerProduit());
-        btnToggle.addActionListener(e -> toggleProduit());
-        btnVider.addActionListener(e -> viderFormulaire());
-
-        // Sélection dans le tableau
-        table.getSelectionModel().addListSelectionListener(e -> {
-            if (!e.getValueIsAdjusting() && table.getSelectedRow() != -1) {
-                remplirFormulaire();
+        // Renderer lignes alternées
+        DefaultTableCellRenderer rowR = new DefaultTableCellRenderer() {
+            public Component getTableCellRendererComponent(
+                    JTable t, Object v, boolean sel, boolean foc, int row, int col) {
+                JLabel l = (JLabel) super.getTableCellRendererComponent(t, v, sel, foc, row, col);
+                l.setBorder(new EmptyBorder(0, 10, 0, 10));
+                if (!sel) l.setBackground(row % 2 == 0 ? MainFrame.BLANC : MainFrame.GRIS_DOUX);
+                return l;
             }
+        };
+
+        // Renderer badges (vegan + statut) — comme .badge du site
+        DefaultTableCellRenderer badgeR = new DefaultTableCellRenderer() {
+            public Component getTableCellRendererComponent(
+                    JTable t, Object v, boolean sel, boolean foc, int row, int col) {
+                String val = v == null ? "" : v.toString();
+                JLabel l = new JLabel(val, SwingConstants.CENTER);
+                l.setFont(new Font("Segoe UI", Font.BOLD, 11));
+                l.setOpaque(true);
+                if (val.contains("Actif") || val.contains("Vegan")) {
+                    l.setBackground(new Color(232, 245, 233));
+                    l.setForeground(MainFrame.SUCCES);
+                } else {
+                    l.setBackground(new Color(255, 235, 238));
+                    l.setForeground(MainFrame.ERREUR);
+                }
+                l.setBorder(new EmptyBorder(0, 8, 0, 8));
+                return l;
+            }
+        };
+
+        for (int i = 0; i < cols.length; i++)
+            table.getColumnModel().getColumn(i).setCellRenderer(
+                (i == 5 || i == 6) ? badgeR : rowR);
+
+        table.getSelectionModel().addListSelectionListener(e -> {
+            if (!e.getValueIsAdjusting() && table.getSelectedRow() >= 0)
+                remplirForm();
         });
+
+        // Container carte blanche autour du tableau
+        JPanel wrap = DashboardPanel.card();
+        wrap.setLayout(new BorderLayout());
+        wrap.setBorder(new EmptyBorder(0, 0, 0, 0));
+        wrap.setOpaque(true);
+        wrap.setBackground(MainFrame.BLANC);
+
+        JScrollPane scroll = new JScrollPane(table);
+        scroll.setBorder(null);
+        scroll.getViewport().setBackground(MainFrame.BLANC);
+        wrap.add(th,     BorderLayout.NORTH);
+        wrap.add(scroll, BorderLayout.CENTER);
+        return wrap;
     }
 
-    private JTextField addFormField(JPanel panel, GridBagConstraints gbc, String label) {
-        panel.add(new JLabel(label), gbc);
-        JTextField field = new JTextField();
-        field.setBorder(BorderFactory.createCompoundBorder(
+    // ── Helpers formulaire ───────────────────────────────────
+    private void addLabel(JPanel p, String text) {
+        JLabel l = new JLabel(text);
+        l.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        l.setForeground(MainFrame.GRIS_SOMBRE);
+        l.setAlignmentX(LEFT_ALIGNMENT);
+        l.setBorder(new EmptyBorder(4, 0, 3, 0));
+        p.add(l);
+    }
+
+    private JTextField addField(JPanel p, String label) {
+        addLabel(p, label);
+        JTextField tf = new JTextField();
+        tf.setFont(MainFrame.FONT_CORPS);
+        tf.setBorder(BorderFactory.createCompoundBorder(
             BorderFactory.createLineBorder(new Color(224, 224, 224), 2),
-            new EmptyBorder(5, 8, 5, 8)
-        ));
-        panel.add(field, gbc);
-        return field;
+            new EmptyBorder(6, 10, 6, 10)));
+        tf.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
+        tf.setAlignmentX(LEFT_ALIGNMENT);
+        p.add(tf);
+        p.add(Box.createVerticalStrut(6));
+        return tf;
     }
 
-    private JButton createButton(String text, Color color) {
-        JButton btn = new JButton(text);
-        btn.setFont(new Font("Segoe UI", Font.BOLD, 13));
-        btn.setBackground(color);
-        btn.setForeground(Color.WHITE);
-        btn.setFocusPainted(false);
-        btn.setBorderPainted(false);
-        btn.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        btn.setPreferredSize(new Dimension(280, 38));
-        return btn;
-    }
-
+    // ── Actions ──────────────────────────────────────────────
     public void loadProduits() {
         tableModel.setRowCount(0);
-        List<Produit> produits = produitDAO.getAllProduits();
-        for (Produit p : produits) {
-            tableModel.addRow(new Object[]{
-                p.getId(),
-                p.getNom(),
-                p.getMarque(),
-                String.format("%.2f €", p.getPrix()),
-                p.getStock(),
-                p.isVegan() ? "✅" : "❌",
-                p.isActive() ? "✅" : "❌"
-            });
-        }
+        for (Produit p : dao.getAllProduits())
+            tableModel.addRow(row(p));
     }
 
-    private void remplirFormulaire() {
-        int row = table.getSelectedRow();
-        if (row == -1) return;
-        int id = (int) tableModel.getValueAt(row, 0);
-        Produit p = produitDAO.getProduitById(id);
-        if (p == null) return;
+    private void filtrer() {
+        String q = txtSearch.getText().trim().toLowerCase();
+        tableModel.setRowCount(0);
+        for (Produit p : dao.getAllProduits())
+            if (q.isEmpty() || p.getNom().toLowerCase().contains(q)
+                || p.getMarque().toLowerCase().contains(q))
+                tableModel.addRow(row(p));
+    }
 
+    private Object[] row(Produit p) {
+        return new Object[]{
+            p.getId(), p.getNom(), p.getMarque(),
+            String.format("%.2f €", p.getPrix()), p.getStock(),
+            p.isVegan()  ? "✅ Vegan"  : "❌ Non",
+            p.isActive() ? "✅ Actif"  : "⏸ Inactif"
+        };
+    }
+
+    private void remplirForm() {
+        int row = table.getSelectedRow();
+        if (row < 0) return;
+        int id = (int) tableModel.getValueAt(row, 0);
+        Produit p = dao.getProduitById(id);
+        if (p == null) return;
+        editingId = id;
+        formTitre.setText("✏️  Modifier le produit");
         txtNom.setText(p.getNom());
         txtMarque.setText(p.getMarque());
         txtPrix.setText(String.valueOf(p.getPrix()));
@@ -182,97 +298,52 @@ public class ProduitPanel extends JPanel {
         chkVegan.setSelected(p.isVegan());
     }
 
-    private void ajouterProduit() {
+    private void sauvegarder() {
         if (txtNom.getText().isEmpty() || txtPrix.getText().isEmpty()) {
-            JOptionPane.showMessageDialog(this, "Nom et prix sont obligatoires !", "Erreur", JOptionPane.ERROR_MESSAGE);
+            JOptionPane.showMessageDialog(this, "Nom et prix obligatoires.", "Erreur", JOptionPane.ERROR_MESSAGE);
             return;
         }
         Produit p = new Produit();
-        p.setNom(txtNom.getText());
-        p.setMarque(txtMarque.getText());
-        p.setPrix(Double.parseDouble(txtPrix.getText()));
-        p.setStock(txtStock.getText().isEmpty() ? 0 : Integer.parseInt(txtStock.getText()));
-        p.setImageUrl(txtImage.getText());
-        p.setCategorieId(txtCategorieId.getText().isEmpty() ? 1 : Integer.parseInt(txtCategorieId.getText()));
-        p.setDescription(txtDescription.getText());
+        p.setNom(txtNom.getText().trim());
+        p.setMarque(txtMarque.getText().trim());
+        try { p.setPrix(Double.parseDouble(txtPrix.getText().trim())); }
+        catch (NumberFormatException ex) {
+            JOptionPane.showMessageDialog(this, "Prix invalide.", "Erreur", JOptionPane.ERROR_MESSAGE); return;
+        }
+        p.setStock(txtStock.getText().isEmpty() ? 0 : Integer.parseInt(txtStock.getText().trim()));
+        p.setImageUrl(txtImage.getText().trim());
+        p.setCategorieId(txtCategorieId.getText().isEmpty() ? 1 : Integer.parseInt(txtCategorieId.getText().trim()));
+        p.setDescription(txtDescription.getText().trim());
         p.setVegan(chkVegan.isSelected());
 
-        if (produitDAO.addProduit(p)) {
-            JOptionPane.showMessageDialog(this, "✅ Produit ajouté !");
-            loadProduits();
-            viderFormulaire();
-        } else {
-            JOptionPane.showMessageDialog(this, "❌ Erreur lors de l'ajout.", "Erreur", JOptionPane.ERROR_MESSAGE);
+        boolean ok;
+        if (editingId > 0) { p.setId(editingId); ok = dao.updateProduit(p); }
+        else                ok = dao.addProduit(p);
+
+        if (ok) { JOptionPane.showMessageDialog(this, "✅ Enregistré avec succès !"); loadProduits(); resetForm(); }
+        else      JOptionPane.showMessageDialog(this, "❌ Erreur lors de l'enregistrement.", "Erreur", JOptionPane.ERROR_MESSAGE);
+    }
+
+    private void supprimer() {
+        if (editingId < 0) { JOptionPane.showMessageDialog(this, "Sélectionnez un produit."); return; }
+        if (JOptionPane.showConfirmDialog(this, "Supprimer ce produit définitivement ?",
+            "Confirmation", JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
+            if (dao.deleteProduit(editingId)) { JOptionPane.showMessageDialog(this, "✅ Supprimé !"); loadProduits(); resetForm(); }
+            else JOptionPane.showMessageDialog(this, "❌ Impossible (commandes liées).", "Erreur", JOptionPane.ERROR_MESSAGE);
         }
     }
 
-    private void modifierProduit() {
-        int row = table.getSelectedRow();
-        if (row == -1) {
-            JOptionPane.showMessageDialog(this, "Sélectionnez un produit à modifier !", "Erreur", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-        Produit p = new Produit();
-        p.setId((int) tableModel.getValueAt(row, 0));
-        p.setNom(txtNom.getText());
-        p.setMarque(txtMarque.getText());
-        p.setPrix(Double.parseDouble(txtPrix.getText()));
-        p.setStock(Integer.parseInt(txtStock.getText()));
-        p.setImageUrl(txtImage.getText());
-        p.setCategorieId(Integer.parseInt(txtCategorieId.getText()));
-        p.setDescription(txtDescription.getText());
-        p.setVegan(chkVegan.isSelected());
-
-        if (produitDAO.updateProduit(p)) {
-            JOptionPane.showMessageDialog(this, "✅ Produit modifié !");
-            loadProduits();
-            viderFormulaire();
-        } else {
-            JOptionPane.showMessageDialog(this, "❌ Erreur lors de la modification.", "Erreur", JOptionPane.ERROR_MESSAGE);
-        }
+    private void toggle() {
+        if (editingId < 0) { JOptionPane.showMessageDialog(this, "Sélectionnez un produit."); return; }
+        if (dao.toggleActif(editingId)) { JOptionPane.showMessageDialog(this, "✅ Statut mis à jour !"); loadProduits(); }
     }
 
-    private void supprimerProduit() {
-        int row = table.getSelectedRow();
-        if (row == -1) {
-            JOptionPane.showMessageDialog(this, "Sélectionnez un produit !", "Erreur", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-        int confirm = JOptionPane.showConfirmDialog(this, "Supprimer ce produit ?", "Confirmation", JOptionPane.YES_NO_OPTION);
-        if (confirm == JOptionPane.YES_OPTION) {
-            int id = (int) tableModel.getValueAt(row, 0);
-            if (produitDAO.deleteProduit(id)) {
-                JOptionPane.showMessageDialog(this, "✅ Produit supprimé !");
-                loadProduits();
-                viderFormulaire();
-            } else {
-                JOptionPane.showMessageDialog(this, "❌ Impossible de supprimer (commandes liées).", "Erreur", JOptionPane.ERROR_MESSAGE);
-            }
-        }
-    }
-
-    private void toggleProduit() {
-        int row = table.getSelectedRow();
-        if (row == -1) {
-            JOptionPane.showMessageDialog(this, "Sélectionnez un produit !", "Erreur", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-        int id = (int) tableModel.getValueAt(row, 0);
-        if (produitDAO.toggleActif(id)) {
-            JOptionPane.showMessageDialog(this, "✅ Statut mis à jour !");
-            loadProduits();
-        }
-    }
-
-    private void viderFormulaire() {
-        txtNom.setText("");
-        txtMarque.setText("");
-        txtPrix.setText("");
-        txtStock.setText("");
-        txtImage.setText("");
-        txtCategorieId.setText("");
-        txtDescription.setText("");
-        chkVegan.setSelected(false);
+    private void resetForm() {
+        editingId = -1;
+        formTitre.setText("➕  Ajouter un produit");
+        txtNom.setText(""); txtMarque.setText(""); txtPrix.setText("");
+        txtStock.setText(""); txtImage.setText(""); txtCategorieId.setText("");
+        txtDescription.setText(""); chkVegan.setSelected(false);
         table.clearSelection();
     }
 }

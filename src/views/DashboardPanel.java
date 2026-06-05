@@ -2,124 +2,255 @@ package views;
 
 import dao.CommandeDAO;
 import javax.swing.*;
-import javax.swing.border.EmptyBorder;
+import javax.swing.border.*;
 import java.awt.*;
+import java.util.Map;
+import java.util.concurrent.*;
 
 public class DashboardPanel extends JPanel {
 
-    private CommandeDAO commandeDAO = new CommandeDAO();
-
-    private JLabel lblCommandes;
-    private JLabel lblCa;
-    private JLabel lblClients;
+    private final CommandeDAO dao = new CommandeDAO();
+    private JLabel lblCommandes, lblCa, lblClients, lblMAJ, lblNotif;
+    private GraphiqueCommandes graphPanel;
+    private int lastCount = -1;
+    private ScheduledExecutorService scheduler;
 
     public DashboardPanel() {
+        setBackground(MainFrame.GRIS_DOUX);
         setLayout(new BorderLayout());
-        setBackground(new Color(245, 245, 245));
-        setBorder(new EmptyBorder(20, 20, 20, 20));
-
-        initComponents();
+        build();
         loadStats();
+        startRefresh();
     }
 
-    private void initComponents() {
-        // Titre
-        JLabel titre = new JLabel("📊 Dashboard");
+    private void build() {
+        JPanel content = new JPanel();
+        content.setOpaque(false);
+        content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
+        content.setBorder(new EmptyBorder(25, 25, 25, 25));
+
+        // ── Titre de page ────────────────────────────────────
+        JLabel titre = new JLabel("Dashboard 📊");
         titre.setFont(new Font("Georgia", Font.BOLD, 24));
-        titre.setForeground(new Color(194, 24, 91));
+        titre.setForeground(MainFrame.GRIS_SOMBRE);
+        titre.setAlignmentX(LEFT_ALIGNMENT);
         titre.setBorder(new EmptyBorder(0, 0, 20, 0));
-        add(titre, BorderLayout.NORTH);
 
-        // Grille de stats
-        JPanel statsGrid = new JPanel(new GridLayout(1, 3, 20, 0));
-        statsGrid.setBackground(new Color(245, 245, 245));
+        // ── Notification ─────────────────────────────────────
+        lblNotif = new JLabel(" ");
+        lblNotif.setFont(new Font("Segoe UI", Font.BOLD, 13));
+        lblNotif.setOpaque(true);
+        lblNotif.setBackground(new Color(255, 235, 238));
+        lblNotif.setForeground(MainFrame.ERREUR);
+        lblNotif.setBorder(new CompoundBorder(
+            new MatteBorder(0, 4, 0, 0, MainFrame.ERREUR),
+            new EmptyBorder(10, 15, 10, 15)));
+        lblNotif.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
+        lblNotif.setAlignmentX(LEFT_ALIGNMENT);
+        lblNotif.setVisible(false);
 
-        lblCommandes = new JLabel("0", SwingConstants.CENTER);
-        lblCa        = new JLabel("0 €", SwingConstants.CENTER);
-        lblClients   = new JLabel("0", SwingConstants.CENTER);
+        // ── Grille stats (comme .stats-grid) ─────────────────
+        JPanel statsGrid = new JPanel(new GridLayout(1, 3, 15, 0));
+        statsGrid.setOpaque(false);
+        statsGrid.setMaximumSize(new Dimension(Integer.MAX_VALUE, 140));
+        statsGrid.setAlignmentX(LEFT_ALIGNMENT);
 
-        statsGrid.add(createStatCard("Commandes aujourd'hui", lblCommandes, "🛒"));
-        statsGrid.add(createStatCard("Chiffre d'affaires total", lblCa, "💰"));
-        statsGrid.add(createStatCard("Clients inscrits", lblClients, "👤"));
+        lblCommandes = statLabel();
+        lblCa        = statLabel();
+        lblClients   = statLabel();
 
-        // Panel centre
-        JPanel centre = new JPanel(new BorderLayout());
-        centre.setBackground(new Color(245, 245, 245));
+        statsGrid.add(statCard("🛒", "Commandes aujourd'hui", lblCommandes));
+        statsGrid.add(statCard("💰", "Chiffre d'affaires total", lblCa));
+        statsGrid.add(statCard("👤", "Clients inscrits", lblClients));
 
-        JPanel statsWrapper = new JPanel(new BorderLayout());
-        statsWrapper.setBackground(new Color(245, 245, 245));
-        statsWrapper.setPreferredSize(new Dimension(0, 160));
-        statsWrapper.add(statsGrid, BorderLayout.CENTER);
+        // ── Carte de bienvenue ────────────────────────────────
+        JPanel welcome = card();
+        welcome.setLayout(new BorderLayout(15, 0));
+        welcome.setMaximumSize(new Dimension(Integer.MAX_VALUE, 110));
+        welcome.setAlignmentX(LEFT_ALIGNMENT);
 
-        centre.add(statsWrapper, BorderLayout.NORTH);
+        JLabel icon = new JLabel("🌸");
+        icon.setFont(new Font("Segoe UI Emoji", Font.PLAIN, 42));
 
-        // Message de bienvenue
-        JPanel welcomeCard = new JPanel(new BorderLayout());
-        welcomeCard.setBackground(Color.WHITE);
-        welcomeCard.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createLineBorder(new Color(252, 228, 236), 2),
-            new EmptyBorder(20, 20, 20, 20)
-        ));
+        JLabel wTitre = new JLabel("Bienvenue sur Glowy_Shop Admin !");
+        wTitre.setFont(new Font("Georgia", Font.BOLD, 17));
+        wTitre.setForeground(MainFrame.ROSE_PROFOND);
 
-        JLabel welcomeText = new JLabel(
-            "<html><h2 style='color:#C2185B;font-family:Georgia'>Bienvenue sur Glowy_Shop Admin 🌸</h2>" +
-            "<p style='color:#555;font-size:13px'>Gérez vos produits, commandes et statistiques depuis ce panel.</p>" +
-            "<br><p style='color:#888;font-size:12px'>Utilisez les onglets ci-dessus pour naviguer.</p></html>"
-        );
-        welcomeCard.add(welcomeText, BorderLayout.CENTER);
+        JLabel wSub = new JLabel("Gérez vos produits, commandes et statistiques depuis ce panel.");
+        wSub.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        wSub.setForeground(new Color(85, 85, 85));
 
-        // Bouton rafraîchir
-        JButton btnRefresh = new JButton("🔄 Rafraîchir les stats");
-        btnRefresh.setFont(new Font("Segoe UI", Font.BOLD, 13));
-        btnRefresh.setBackground(new Color(194, 24, 91));
-        btnRefresh.setForeground(Color.WHITE);
-        btnRefresh.setFocusPainted(false);
-        btnRefresh.setBorderPainted(false);
-        btnRefresh.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        lblMAJ = new JLabel("Dernière MàJ : —");
+        lblMAJ.setFont(new Font("Segoe UI", Font.ITALIC, 11));
+        lblMAJ.setForeground(new Color(136, 136, 136));
+
+        JPanel wTexts = new JPanel();
+        wTexts.setOpaque(false);
+        wTexts.setLayout(new BoxLayout(wTexts, BoxLayout.Y_AXIS));
+        wTexts.add(wTitre);
+        wTexts.add(Box.createVerticalStrut(5));
+        wTexts.add(wSub);
+        wTexts.add(Box.createVerticalStrut(6));
+        wTexts.add(lblMAJ);
+
+        welcome.add(icon,   BorderLayout.WEST);
+        welcome.add(wTexts, BorderLayout.CENTER);
+
+        // ── Bouton rafraîchir ─────────────────────────────────
+        JButton btnRefresh = btnPrimary("🔄  Rafraîchir les stats");
+        btnRefresh.setAlignmentX(LEFT_ALIGNMENT);
         btnRefresh.addActionListener(e -> loadStats());
 
-        JPanel bottomPanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        bottomPanel.setBackground(new Color(245, 245, 245));
-        bottomPanel.add(btnRefresh);
+        // ── Assembly ──────────────────────────────────────────
+        // ── Graphique commandes ──────────────────────────────────
+        graphPanel = new GraphiqueCommandes();
+        graphPanel.setAlignmentX(LEFT_ALIGNMENT);
+        graphPanel.setMaximumSize(new Dimension(Integer.MAX_VALUE, 220));
 
-        centre.add(welcomeCard, BorderLayout.CENTER);
-        centre.add(bottomPanel, BorderLayout.SOUTH);
+        content.add(titre);
+        content.add(lblNotif);
+        content.add(Box.createVerticalStrut(12));
+        content.add(statsGrid);
+        content.add(Box.createVerticalStrut(18));
+        content.add(graphPanel);
+        content.add(Box.createVerticalStrut(18));
+        content.add(welcome);
+        content.add(Box.createVerticalStrut(18));
+        content.add(btnRefresh);
 
-        add(centre, BorderLayout.CENTER);
+        add(content, BorderLayout.CENTER);
     }
 
-    private JPanel createStatCard(String label, JLabel valueLabel, String icon) {
-        JPanel card = new JPanel(new BorderLayout());
-        card.setBackground(Color.WHITE);
-        card.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createLineBorder(new Color(252, 228, 236), 2),
-            new EmptyBorder(20, 20, 20, 20)
-        ));
+    private JLabel statLabel() {
+        JLabel l = new JLabel("—");
+        l.setFont(new Font("Georgia", Font.BOLD, 34));
+        l.setForeground(MainFrame.ROSE_PROFOND);
+        l.setHorizontalAlignment(SwingConstants.CENTER);
+        return l;
+    }
 
-        JLabel iconLabel = new JLabel(icon, SwingConstants.CENTER);
-        iconLabel.setFont(new Font("Segoe UI", Font.PLAIN, 30));
+    private JPanel statCard(String icon, String label, JLabel value) {
+        JPanel card = card();
+        card.setLayout(new BorderLayout(0, 6));
 
-        valueLabel.setFont(new Font("Georgia", Font.BOLD, 32));
-        valueLabel.setForeground(new Color(194, 24, 91));
+        JLabel iconLbl = new JLabel(icon, SwingConstants.CENTER);
+        iconLbl.setFont(new Font("Segoe UI Emoji", Font.PLAIN, 28));
 
-        JLabel labelText = new JLabel(label, SwingConstants.CENTER);
-        labelText.setFont(new Font("Segoe UI", Font.PLAIN, 12));
-        labelText.setForeground(new Color(136, 136, 136));
+        JLabel labelLbl = new JLabel(label, SwingConstants.CENTER);
+        labelLbl.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        labelLbl.setForeground(new Color(136, 136, 136));
 
-        JPanel textPanel = new JPanel(new GridLayout(2, 1));
-        textPanel.setBackground(Color.WHITE);
-        textPanel.add(valueLabel);
-        textPanel.add(labelText);
+        value.setHorizontalAlignment(SwingConstants.CENTER);
 
-        card.add(iconLabel,  BorderLayout.NORTH);
-        card.add(textPanel,  BorderLayout.CENTER);
+        JPanel center = new JPanel(new GridLayout(2, 1, 0, 4));
+        center.setOpaque(false);
+        center.add(value);
+        center.add(labelLbl);
 
+        card.add(iconLbl, BorderLayout.NORTH);
+        card.add(center,  BorderLayout.CENTER);
         return card;
     }
 
+    // ── Composants partagés ──────────────────────────────────
+    static JPanel card() {
+        JPanel p = new JPanel();
+        p.setBackground(MainFrame.BLANC);
+        p.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createLineBorder(MainFrame.ROSE_PALE, 2),
+            new EmptyBorder(18, 18, 18, 18)));
+        return p;
+    }
+
+    static JButton btnPrimary(String text) {
+        JButton b = new JButton(text);
+        b.setFont(new Font("Segoe UI", Font.BOLD, 13));
+        b.setBackground(MainFrame.ROSE_PROFOND);
+        b.setForeground(MainFrame.BLANC);
+        b.setOpaque(true);
+        b.setFocusPainted(false);
+        b.setBorderPainted(false);
+        b.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        b.setBorder(new EmptyBorder(9, 20, 9, 20));
+        b.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseEntered(java.awt.event.MouseEvent e) {
+                b.setBackground(new Color(173, 20, 87));
+            }
+            public void mouseExited(java.awt.event.MouseEvent e) {
+                b.setBackground(MainFrame.ROSE_PROFOND);
+            }
+        });
+        return b;
+    }
+
+    static JButton btnSecondary(String text) {
+        JButton b = new JButton(text);
+        b.setFont(new Font("Segoe UI", Font.BOLD, 13));
+        b.setBackground(MainFrame.ROSE_PALE);
+        b.setForeground(MainFrame.ROSE_PROFOND);
+        b.setOpaque(true);
+        b.setFocusPainted(false);
+        b.setBorderPainted(false);
+        b.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        b.setBorder(new EmptyBorder(9, 20, 9, 20));
+        return b;
+    }
+
+    static JButton btnDanger(String text) {
+        JButton b = new JButton(text);
+        b.setFont(new Font("Segoe UI", Font.BOLD, 13));
+        b.setBackground(MainFrame.ERREUR);
+        b.setForeground(MainFrame.BLANC);
+        b.setOpaque(true);
+        b.setFocusPainted(false);
+        b.setBorderPainted(false);
+        b.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        b.setBorder(new EmptyBorder(9, 20, 9, 20));
+        return b;
+    }
+
+    static JButton btnWarning(String text) {
+        JButton b = new JButton(text);
+        b.setFont(new Font("Segoe UI", Font.BOLD, 13));
+        b.setBackground(new Color(230, 81, 0));
+        b.setForeground(MainFrame.BLANC);
+        b.setOpaque(true);
+        b.setFocusPainted(false);
+        b.setBorderPainted(false);
+        b.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        b.setBorder(new EmptyBorder(9, 20, 9, 20));
+        return b;
+    }
+
+    // ── Chargement stats ─────────────────────────────────────
     public void loadStats() {
-        lblCommandes.setText(String.valueOf(commandeDAO.getNbCommandesAujourdhui()));
-        lblCa.setText(String.format("%.2f €", commandeDAO.getCaTotal()));
-        lblClients.setText(String.valueOf(commandeDAO.getNbClients()));
+        SwingUtilities.invokeLater(() -> {
+            int    nb = dao.getNbCommandesAujourdhui();
+            double ca = dao.getCaTotal();
+            int    cl = dao.getNbClients();
+
+            lblCommandes.setText(String.valueOf(nb));
+            lblCa.setText(String.format("%.2f €", ca));
+            lblClients.setText(String.valueOf(cl));
+
+            graphPanel.setData(dao.getCommandesParJour(14));
+
+            if (lastCount >= 0 && nb > lastCount) {
+                lblNotif.setText("  🔔  " + (nb - lastCount) + " nouvelle(s) commande(s) aujourd'hui !");
+                lblNotif.setVisible(true);
+                new Timer(8000, e -> lblNotif.setVisible(false)) {{ setRepeats(false); start(); }};
+            }
+            lastCount = nb;
+
+            java.time.LocalTime t = java.time.LocalTime.now();
+            lblMAJ.setText(String.format("Dernière MàJ : %02d:%02d:%02d", t.getHour(), t.getMinute(), t.getSecond()));
+        });
+    }
+
+    private void startRefresh() {
+        scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r); t.setDaemon(true); return t;
+        });
+        scheduler.scheduleAtFixedRate(this::loadStats, 30, 30, TimeUnit.SECONDS);
     }
 }
